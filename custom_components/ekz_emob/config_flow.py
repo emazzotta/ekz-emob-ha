@@ -17,6 +17,7 @@ from .const import CONF_API_TOKEN, DOMAIN
 from .models import ChargeBox
 
 TOKEN_SCHEMA = vol.Schema({vol.Required(CONF_API_TOKEN): str})
+PORTAL_PLACEHOLDERS = {"portal_url": "https://emob.ekz.ch"}
 
 
 class EkzEmobConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]
@@ -62,6 +63,7 @@ class EkzEmobConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]
         return self.async_show_form(
             step_id="user",
             data_schema=TOKEN_SCHEMA,
+            description_placeholders=PORTAL_PLACEHOLDERS,
             errors=errors,
         )
 
@@ -92,5 +94,6 @@ class EkzEmobConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]
         return self.async_show_form(
             step_id="reauth_confirm",
             data_schema=TOKEN_SCHEMA,
+            description_placeholders=PORTAL_PLACEHOLDERS,
             errors=errors,
         )

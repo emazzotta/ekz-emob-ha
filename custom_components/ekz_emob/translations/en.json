@@ -3,21 +3,21 @@
     "step": {
       "user": {
         "title": "Connect to EKZ E-Mobilität",
-        "description": "Enter your API token from https://emob.ekz.ch (Authorization header without the 'Token ' prefix).",
+        "description": "Enter your API token from {portal_url} (Authorization header without the 'Token ' prefix).",
         "data": {
           "api_token": "API Token"
         }
       },
       "reauth_confirm": {
         "title": "Reauthenticate EKZ E-Mobilität",
-        "description": "Your EKZ E-Mobilität token was rejected. Paste a fresh token from https://emob.ekz.ch.",
+        "description": "Your EKZ E-Mobilität token was rejected. Paste a fresh token from {portal_url}.",
         "data": {
           "api_token": "API Token"
         }
       }
     },
     "error": {
-      "cannot_connect": "Unable to reach be.emob.ekz.ch.",
+      "cannot_connect": "Unable to reach the EKZ E-Mobilität API.",
       "invalid_auth": "Invalid or expired API token.",
       "no_stations": "No charging stations found for this account."
     },

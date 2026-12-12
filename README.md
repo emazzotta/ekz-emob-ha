@@ -43,6 +43,21 @@ uv run --locked mypy
 uv run --locked pytest
 ```
 
+## Releasing
+
+Home Assistant Marketplace / HACS checks GitHub Releases for updates. To publish a new release:
+
+1. Bump `"version"` in `custom_components/ekz_emob/manifest.json` and `version` in `pyproject.toml` (matching semver, e.g. `0.2.0`).
+2. Commit and push to `main`.
+3. Tag and push `v<version>`:
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+The `Release` workflow verifies version parity, runs `ruff`, `mypy`, `pytest`, `hassfest`, and `hacs`, and creates the GitHub Release automatically.
+
 ## License
 
 [MIT](LICENSE)

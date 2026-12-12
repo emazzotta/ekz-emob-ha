@@ -3,21 +3,21 @@
     "step": {
       "user": {
         "title": "Mit EKZ E-Mobilität verbinden",
-        "description": "Gib dein API-Token von https://emob.ekz.ch ein (Authorization-Header ohne das Präfix 'Token ').",
+        "description": "Gib dein API-Token von {portal_url} ein (Authorization-Header ohne das Präfix 'Token ').",
         "data": {
           "api_token": "API-Token"
         }
       },
       "reauth_confirm": {
         "title": "EKZ E-Mobilität neu authentifizieren",
-        "description": "Dein EKZ E-Mobilität-Token wurde abgelehnt. Füge ein neues Token von https://emob.ekz.ch ein.",
+        "description": "Dein EKZ E-Mobilität-Token wurde abgelehnt. Füge ein neues Token von {portal_url} ein.",
         "data": {
           "api_token": "API-Token"
         }
       }
     },
     "error": {
-      "cannot_connect": "be.emob.ekz.ch ist nicht erreichbar.",
+      "cannot_connect": "Die EKZ E-Mobilität API ist nicht erreichbar.",
       "invalid_auth": "Ungültiges oder abgelaufenes API-Token.",
       "no_stations": "Keine Ladestationen für dieses Konto gefunden."
     },
