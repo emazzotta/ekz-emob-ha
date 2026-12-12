@@ -32,9 +32,12 @@ async def async_setup_entry(
 ) -> None:
     """Set up binary sensors for each assigned charge box."""
     coordinator = entry.runtime_data.station_coordinator
-    entities = [
+    entities: list[BinarySensorEntity] = [
         EkzChargeBoxOnlineSensor(coordinator, box_id) for box_id in coordinator.data
     ]
+    entities.extend(
+        EkzChargingSensor(coordinator, box_id) for box_id in coordinator.data
+    )
     async_add_entities(entities)
 
 
@@ -66,3 +69,35 @@ class EkzChargeBoxOnlineSensor(
     def is_on(self) -> bool | None:
         box = self._box
         return box.online if box else None
+
+
+class EkzChargingSensor(
+    CoordinatorEntity[EkzStationCoordinator],
+    BinarySensorEntity,
+):
+    """Whether a charging session is currently active on the charge box."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Charging"
+    _attr_device_class = BinarySensorDeviceClass.BATTERY_CHARGING
+
+    def __init__(self, coordinator: EkzStationCoordinator, box_id: str) -> None:
+        super().__init__(coordinator)
+        self._box_id = box_id
+        self._attr_unique_id = f"{box_id}_charging"
+
+    @property
+    def _box(self) -> ChargeBox | None:
+        return self.coordinator.data.get(self._box_id)
+
+    @property
+    def device_info(self) -> DeviceInfo | None:
+        box = self._box
+        return build_device_info(box) if box else None
+
+    @property
+    def is_on(self) -> bool | None:
+        box = self._box
+        if box is None:
+            return None
+        return box.charging_process_status.lower() == "active"

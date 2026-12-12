@@ -99,6 +99,43 @@ def access_media_payload() -> dict[str, Any]:
 
 
 @pytest.fixture
+def live_session_payload() -> dict[str, Any]:
+    """Flat /charging-stations/charging-live-data response, session ongoing."""
+    return {
+        "transaction_id": 9001,
+        "starttimestamp": 1797091700,
+        "stoptimestamp": None,
+        "status": "ONGOING",
+        "power": 0.2958,
+        "charged_energy": 0.156,
+        "id": 7001,
+        "idTag": "TAG_ALICE",
+        "chargeBoxId": "BOX_001",
+        "connectorId": "1",
+        "duration": None,
+        "totalusage": None,
+        "hightariffusage": None,
+        "lowtariffusage": None,
+        "hightariff": None,
+        "lowtariff": None,
+        "hightariffcost": None,
+        "lowtariffcost": None,
+        "totalcost": None,
+        "metervaluestart": 20185268,
+        "metervaluestop": None,
+        "stationName": None,
+        "stationStreet": None,
+        "hightariff_pv": None,
+        "hightariffusage_pv": None,
+        "lowtariffusage_pv": None,
+        "lowtariff_pv": None,
+        "hightariffcost_pv": None,
+        "lowtariffcost_pv": None,
+        "current_tariff": {"tariff_status": "low", "tariff_price": 28.37},
+    }
+
+
+@pytest.fixture
 def private_history_payload() -> dict[str, Any]:
     return {
         "message": "ok",

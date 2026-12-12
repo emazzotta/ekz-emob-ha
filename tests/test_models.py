@@ -1,5 +1,6 @@
 """Unit tests for EKZ E-Mobilität response parsing and aggregation."""
 
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -8,6 +9,7 @@ from custom_components.ekz_emob.models import (
     parse_access_media,
     parse_charge_boxes,
     parse_charge_sessions,
+    parse_live_session,
     summarize_history,
 )
 
@@ -25,6 +27,7 @@ def test_should_parse_charge_box_and_convert_rappen_prices_to_chf(
     assert box.connector_status == "occupied"
     assert box.charging_process_status == "finished"
     assert box.connector_ocpp_status == "Finishing"
+    assert box.connector_id == "1"
     assert box.tariff_current == "low"
     assert box.tariff_high_chf_per_kwh == Decimal("0.322")
     assert box.tariff_low_chf_per_kwh == Decimal("0.2837")
@@ -42,6 +45,42 @@ def test_should_select_high_tariff_price_when_high_tariff_is_active(
     box = parse_charge_boxes(stations_payload)[0]
 
     assert box.current_price_chf_per_kwh == Decimal("0.322")
+
+
+def test_should_parse_live_session_with_unix_timestamp_and_rappen_tariff(
+    live_session_payload: dict[str, Any],
+) -> None:
+    session = parse_live_session(live_session_payload)
+
+    assert session.transaction_id == 9001
+    assert session.session_id == 7001
+    assert session.charge_box_id == "BOX_001"
+    assert session.connector_id == "1"
+    assert session.status == "ONGOING"
+    assert session.start_timestamp == datetime(
+        2026, 12, 12, 17, 8, 20, tzinfo=ZoneInfo("Europe/Zurich")
+    )
+    assert session.power_kw == Decimal("0.2958")
+    assert session.charged_kwh == Decimal("0.156")
+    assert session.id_tag == "TAG_ALICE"
+    assert session.tariff_status == "low"
+    assert session.tariff_price_chf_per_kwh == Decimal("0.2837")
+
+
+def test_should_parse_live_session_with_missing_fields_as_none() -> None:
+    session = parse_live_session({})
+
+    assert session.transaction_id is None
+    assert session.session_id is None
+    assert session.charge_box_id == ""
+    assert session.connector_id is None
+    assert session.status == "unknown"
+    assert session.start_timestamp is None
+    assert session.power_kw is None
+    assert session.charged_kwh is None
+    assert session.id_tag is None
+    assert session.tariff_status is None
+    assert session.tariff_price_chf_per_kwh is None
 
 
 def test_should_handle_missing_connectors_without_failing() -> None:

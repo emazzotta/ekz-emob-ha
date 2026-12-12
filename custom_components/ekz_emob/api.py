@@ -9,17 +9,21 @@ from .const import (
     DEFAULT_LANGUAGE,
     DEVICE_HEADER,
     ENDPOINT_ACCESS_MEDIUMS,
+    ENDPOINT_CHARGING_LIVE_DATA,
     ENDPOINT_PRIVATE_HISTORY,
     ENDPOINT_USER_CHARGING_STATIONS,
+    NO_LIVE_SESSION_STATUSES,
     REQUEST_TIMEOUT_SECONDS,
 )
 from .models import (
     AccessMedium,
     ChargeBox,
     ChargeSession,
+    LiveChargeSession,
     parse_access_media,
     parse_charge_boxes,
     parse_charge_sessions,
+    parse_live_session,
 )
 
 
@@ -125,3 +129,37 @@ class EkzEmobApiClient:
         """Fetch all private charging sessions."""
         payload = await self._request_json("GET", ENDPOINT_PRIVATE_HISTORY)
         return parse_charge_sessions(payload)
+
+    async def get_charging_live_data(
+        self,
+        charge_box_id: str,
+        connector_id: int | str,
+    ) -> LiveChargeSession | None:
+        """Fetch live telemetry for the session running on one connector.
+
+        Returns ``None`` when the backend reports no live session for the
+        connector (HTTP 400 or 404); other failures raise as usual.
+        """
+        try:
+            async with self._session.request(
+                "POST",
+                f"{self._base_url}{ENDPOINT_CHARGING_LIVE_DATA}",
+                headers=self._headers(),
+                json={
+                    "charge_box_id": charge_box_id,
+                    "connector_id": connector_id,
+                },
+                timeout=self._timeout,
+            ) as response:
+                if response.status in NO_LIVE_SESSION_STATUSES:
+                    return None
+                payload = await self._handle_response(
+                    response, ENDPOINT_CHARGING_LIVE_DATA
+                )
+        except EkzEmobError:
+            raise
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise EkzEmobConnectionError(
+                f"Request to {ENDPOINT_CHARGING_LIVE_DATA} failed: {err}"
+            ) from err
+        return parse_live_session(payload)

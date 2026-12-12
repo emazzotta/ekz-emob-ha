@@ -23,6 +23,7 @@ class ChargeBox:
     connector_status: str
     charging_process_status: str
     connector_ocpp_status: str | None
+    connector_id: str | None
     plug_type: str
     tariff_current: str | None
     tariff_high_chf_per_kwh: Decimal | None
@@ -69,6 +70,23 @@ class ChargeSession:
     low_tariff_kwh: Decimal
     cost_chf: Decimal
     id_tag: str | None
+
+
+@dataclass(frozen=True)
+class LiveChargeSession:
+    """Live telemetry of an ongoing charging session."""
+
+    transaction_id: int | None
+    session_id: int | None
+    charge_box_id: str
+    connector_id: str | None
+    status: str
+    start_timestamp: datetime | None
+    power_kw: Decimal | None
+    charged_kwh: Decimal | None
+    id_tag: str | None
+    tariff_status: str | None
+    tariff_price_chf_per_kwh: Decimal | None
 
 
 @dataclass(frozen=True)
@@ -122,9 +140,29 @@ def _parse_local_datetime(value: Any) -> datetime | None:
     return parsed
 
 
+def _parse_unix_timestamp(value: Any) -> datetime | None:
+    """Parse a Unix-seconds timestamp from the live-data endpoint."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        return datetime.fromtimestamp(value, tz=ZURICH_TZ)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _to_optional_int(value: Any) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _parse_charge_box(raw: Mapping[str, Any]) -> ChargeBox:
     connectors = raw.get("connectors") or []
     first_connector: Mapping[str, Any] = connectors[0] if connectors else {}
+    connector_id_raw = first_connector.get("connectorId")
     tariff_data = first_connector.get("tariff_data") or {}
     prices = tariff_data.get("prices") or {}
     current_raw = prices.get("current")
@@ -139,6 +177,7 @@ def _parse_charge_box(raw: Mapping[str, Any]) -> ChargeBox:
         connector_ocpp_status=(
             str(first_connector["status"]) if first_connector.get("status") else None
         ),
+        connector_id=(str(connector_id_raw) if connector_id_raw is not None else None),
         plug_type=str(raw.get("plugType", "unknown")),
         tariff_current=tariff_current,
         tariff_high_chf_per_kwh=_rappen_to_chf(prices.get("high")),
@@ -207,6 +246,32 @@ def parse_charge_sessions(payload: Mapping[str, Any]) -> tuple[ChargeSession, ..
     data = payload.get("data") or {}
     raw_charges = data.get("charges") or []
     return tuple(_parse_session(item) for item in raw_charges)
+
+
+def parse_live_session(payload: Mapping[str, Any]) -> LiveChargeSession:
+    """Parse the flat /charging-stations/charging-live-data response.
+
+    Unlike the other endpoints this one returns its fields at the top level,
+    without a ``data`` wrapper, and ongoing sessions carry nulls for every
+    value the backend only finalises after the session stops.
+    """
+    tariff = payload.get("current_tariff") or {}
+    tariff_status_raw = tariff.get("tariff_status")
+    id_tag_raw = payload.get("idTag")
+    connector_id_raw = payload.get("connectorId")
+    return LiveChargeSession(
+        transaction_id=_to_optional_int(payload.get("transaction_id")),
+        session_id=_to_optional_int(payload.get("id")),
+        charge_box_id=str(payload.get("chargeBoxId") or ""),
+        connector_id=(str(connector_id_raw) if connector_id_raw is not None else None),
+        status=str(payload.get("status") or "unknown"),
+        start_timestamp=_parse_unix_timestamp(payload.get("starttimestamp")),
+        power_kw=_to_decimal(payload.get("power")),
+        charged_kwh=_to_decimal(payload.get("charged_energy")),
+        id_tag=str(id_tag_raw) if id_tag_raw else None,
+        tariff_status=(str(tariff_status_raw).lower() if tariff_status_raw else None),
+        tariff_price_chf_per_kwh=_rappen_to_chf(tariff.get("tariff_price")),
+    )
 
 
 def _session_sort_key(session: ChargeSession) -> tuple[datetime, int]:

@@ -12,7 +12,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfEnergy
+from homeassistant.const import UnitOfEnergy, UnitOfPower
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -21,7 +21,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from . import EkzEmobConfigEntry
 from .binary_sensor import build_device_info
 from .coordinator import EkzHistoryCoordinator, EkzStationCoordinator
-from .models import AccessMediumTotals, ChargeBox, HistorySummary
+from .models import AccessMediumTotals, ChargeBox, HistorySummary, LiveChargeSession
 
 CHF_CURRENCY = "CHF"
 CHF_PER_KWH = "CHF/kWh"
@@ -44,6 +44,25 @@ class EkzHistorySensorDescription(SensorEntityDescription):
 
     value_fn: Callable[[HistorySummary], str | int | float | datetime | None]
     attrs_fn: Callable[[HistorySummary], dict[str, Any]] | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class EkzLiveSensorDescription(SensorEntityDescription):
+    """Description for a live charging-session sensor."""
+
+    value_fn: Callable[[LiveChargeSession | None], str | float | datetime | None]
+
+
+def _live_power_watts(session: LiveChargeSession | None) -> float | None:
+    if session is None or session.power_kw is None:
+        return None
+    return round(float(session.power_kw * 1000), 1)
+
+
+def _live_session_energy(session: LiveChargeSession | None) -> float | None:
+    if session is None or session.charged_kwh is None:
+        return None
+    return _as_float(session.charged_kwh, 3)
 
 
 def _last_session_attrs(summary: HistorySummary) -> dict[str, Any]:
@@ -182,6 +201,42 @@ HISTORY_SENSORS: tuple[EkzHistorySensorDescription, ...] = (
     ),
 )
 
+LIVE_SENSORS: tuple[EkzLiveSensorDescription, ...] = (
+    EkzLiveSensorDescription(
+        key="live_power",
+        name="Live Power",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        suggested_display_precision=1,
+        icon="mdi:flash",
+        value_fn=_live_power_watts,
+    ),
+    EkzLiveSensorDescription(
+        key="live_session_energy",
+        name="Session Energy",
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=3,
+        icon="mdi:lightning-bolt",
+        value_fn=_live_session_energy,
+    ),
+    EkzLiveSensorDescription(
+        key="live_session_start",
+        name="Session Start",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        icon="mdi:clock-start",
+        value_fn=lambda s: s.start_timestamp if s else None,
+    ),
+    EkzLiveSensorDescription(
+        key="live_session_status",
+        name="Session Status",
+        icon="mdi:ev-station",
+        value_fn=lambda s: s.status if s else None,
+    ),
+)
+
 
 def _build_history_entities(
     history_coord: EkzHistoryCoordinator,
@@ -209,7 +264,7 @@ async def async_setup_entry(
     entry: EkzEmobConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up station, history, and per-RFID-chip sensors."""
+    """Set up station, live-session, history, and per-RFID-chip sensors."""
     station_coord = entry.runtime_data.station_coordinator
     history_coord = entry.runtime_data.history_coordinator
     entities: list[SensorEntity] = [
@@ -217,6 +272,11 @@ async def async_setup_entry(
         for box_id in station_coord.data
         for desc in STATION_SENSORS
     ]
+    entities.extend(
+        EkzLiveSensor(station_coord, box_id, desc, history_coord)
+        for box_id in station_coord.data
+        for desc in LIVE_SENSORS
+    )
     primary_box = next(iter(station_coord.data.values()), None)
     if primary_box is not None:
         entities.extend(_build_history_entities(history_coord, primary_box))
@@ -254,6 +314,64 @@ class EkzStationSensor(CoordinatorEntity[EkzStationCoordinator], SensorEntity):
     def native_value(self) -> str | float | None:
         box = self._box
         return self.entity_description.value_fn(box) if box else None
+
+
+class EkzLiveSensor(CoordinatorEntity[EkzStationCoordinator], SensorEntity):
+    """Sensor for the live telemetry of an ongoing charging session."""
+
+    entity_description: EkzLiveSensorDescription
+    _attr_has_entity_name = True
+
+    def __init__(
+        self,
+        coordinator: EkzStationCoordinator,
+        box_id: str,
+        description: EkzLiveSensorDescription,
+        history_coordinator: EkzHistoryCoordinator,
+    ) -> None:
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._box_id = box_id
+        self._history_coordinator = history_coordinator
+        self._attr_unique_id = f"{box_id}_{description.key}"
+
+    @property
+    def _box(self) -> ChargeBox | None:
+        return self.coordinator.data.get(self._box_id)
+
+    @property
+    def _session(self) -> LiveChargeSession | None:
+        return self.coordinator.live_sessions.get(self._box_id)
+
+    @property
+    def device_info(self) -> DeviceInfo | None:
+        box = self._box
+        return build_device_info(box) if box else None
+
+    @property
+    def native_value(self) -> str | float | datetime | None:
+        return self.entity_description.value_fn(self._session)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        session = self._session
+        if session is None:
+            return None
+        return {
+            "session_id": session.session_id,
+            "transaction_id": session.transaction_id,
+            "id_tag": session.id_tag,
+            "user": self._resolve_user(session.id_tag),
+            "tariff_status": session.tariff_status,
+            "tariff_price": _as_float(session.tariff_price_chf_per_kwh, 4),
+        }
+
+    def _resolve_user(self, id_tag: str | None) -> str | None:
+        history = self._history_coordinator.data
+        if id_tag is None or history is None:
+            return None
+        totals = history.per_medium.get(id_tag)
+        return totals.medium.display_name if totals else None
 
 
 class EkzHistorySensor(CoordinatorEntity[EkzHistoryCoordinator], SensorEntity):

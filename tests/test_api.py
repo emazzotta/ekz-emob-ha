@@ -107,3 +107,49 @@ async def test_should_raise_connection_error_on_timeout() -> None:
 
     with pytest.raises(EkzEmobConnectionError):
         await client.get_access_media()
+
+
+async def test_should_fetch_live_session_with_expected_headers_and_body(
+    live_session_payload: dict[str, Any],
+) -> None:
+    session = _mock_session(200, live_session_payload)
+    client = EkzEmobApiClient(session=session, token="testtoken")
+
+    live = await client.get_charging_live_data("BOX_001", 1)
+
+    assert live is not None
+    assert live.transaction_id == 9001
+    assert live.status == "ONGOING"
+    call_args = session.request.call_args
+    assert call_args.args[0] == "POST"
+    assert call_args.args[1].endswith("/charging-stations/charging-live-data")
+    assert call_args.kwargs["headers"]["Authorization"] == "Token testtoken"
+    assert call_args.kwargs["headers"]["device"] == "WEB"
+    assert call_args.kwargs["json"] == {"charge_box_id": "BOX_001", "connector_id": 1}
+
+
+@pytest.mark.parametrize("status_code", [400, 404])
+async def test_should_return_none_when_no_live_session_runs(
+    status_code: int,
+) -> None:
+    client = EkzEmobApiClient(
+        session=_mock_session(status_code, {"message": "Invalid request."}),
+        token="testtoken",
+    )
+
+    live = await client.get_charging_live_data("BOX_001", 1)
+
+    assert live is None
+
+
+@pytest.mark.parametrize("status_code", [401, 403])
+async def test_should_raise_auth_error_when_live_data_is_rejected(
+    status_code: int,
+) -> None:
+    client = EkzEmobApiClient(
+        session=_mock_session(status_code, {}),
+        token="badtoken",
+    )
+
+    with pytest.raises(EkzEmobAuthError):
+        await client.get_charging_live_data("BOX_001", 1)

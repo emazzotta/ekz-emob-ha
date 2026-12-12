@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -11,7 +11,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import EkzEmobApiClient, EkzEmobAuthError, EkzEmobError
 from .const import DOMAIN, HISTORY_SCAN_INTERVAL, STATION_SCAN_INTERVAL
-from .models import ChargeBox, HistorySummary, summarize_history
+from .models import ChargeBox, HistorySummary, LiveChargeSession, summarize_history
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -42,7 +42,12 @@ class EkzHistoryCoordinator(DataUpdateCoordinator[HistorySummary]):
 
 
 class EkzStationCoordinator(DataUpdateCoordinator[dict[str, ChargeBox]]):
-    """Fast coordinator for live charge-box status and HT/NT tariff prices."""
+    """Fast coordinator for live charge-box status and HT/NT tariff prices.
+
+    While a charging session is active on a box it also polls the
+    charging-live-data endpoint and exposes the result via
+    :attr:`live_sessions`.
+    """
 
     def __init__(
         self,
@@ -59,6 +64,12 @@ class EkzStationCoordinator(DataUpdateCoordinator[dict[str, ChargeBox]]):
         self._client = client
         self._on_session_finished = on_session_finished
         self._last_process_status: dict[str, str] = {}
+        self._live_sessions: dict[str, LiveChargeSession] = {}
+
+    @property
+    def live_sessions(self) -> Mapping[str, LiveChargeSession]:
+        """Latest live telemetry per charge box, active sessions only."""
+        return self._live_sessions
 
     async def _async_update_data(self) -> dict[str, ChargeBox]:
         try:
@@ -70,7 +81,48 @@ class EkzStationCoordinator(DataUpdateCoordinator[dict[str, ChargeBox]]):
 
         mapped = {box.charge_box_id: box for box in boxes}
         self._detect_finished_sessions(mapped)
+        await self._async_update_live_sessions(mapped)
         return mapped
+
+    def _active_connectors(self, boxes: Mapping[str, ChargeBox]) -> dict[str, str]:
+        """Map charge box id to connector id for boxes with a running session."""
+        active: dict[str, str] = {}
+        for box_id, box in boxes.items():
+            if box.charging_process_status.lower() == "active" and box.connector_id:
+                active[box_id] = box.connector_id
+        return active
+
+    async def _async_update_live_sessions(self, boxes: dict[str, ChargeBox]) -> None:
+        """Refresh live telemetry for active boxes; a failure never fails the update."""
+        active = self._active_connectors(boxes)
+        for box_id in set(self._live_sessions) - set(active):
+            del self._live_sessions[box_id]
+        if not active:
+            return
+        results = await asyncio.gather(
+            *(
+                self._client.get_charging_live_data(box_id, connector_id)
+                for box_id, connector_id in active.items()
+            ),
+            return_exceptions=True,
+        )
+        for box_id, result in zip(active, results, strict=True):
+            self._store_live_session(box_id, result)
+
+    def _store_live_session(
+        self,
+        box_id: str,
+        result: LiveChargeSession | BaseException | None,
+    ) -> None:
+        if isinstance(result, EkzEmobAuthError):
+            raise ConfigEntryAuthFailed(str(result))
+        if isinstance(result, BaseException):
+            _LOGGER.warning("Live session fetch failed for %s: %s", box_id, result)
+            return
+        if result is None:
+            self._live_sessions.pop(box_id, None)
+            return
+        self._live_sessions[box_id] = result
 
     def _detect_finished_sessions(self, boxes: dict[str, ChargeBox]) -> None:
         finished_detected = False

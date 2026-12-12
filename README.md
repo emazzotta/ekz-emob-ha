@@ -26,6 +26,7 @@ Unofficial Home Assistant integration for **EKZ E-Mobilität** private charging 
 ## Features
 
 - **Live wallbox status (every 60 s):** online connectivity, connector state (`occupied` / `available`), charging process status, OCPP connector status, active tariff (`low` / `high`), and current HT/NT prices in `CHF/kWh`.
+- **Live charging-session telemetry (every 60 s while a session runs):** current power (`W`), session energy (`kWh`), session start timestamp and session status, with the RFID chip and user resolved as attributes — works for any vehicle on the wallbox, including e-bikes and e-scooters charging through the Type 2 outlet.
 - **Private charging history (every 30 min + automatic refresh when a session finishes):** cumulative energy (`kWh`, Energy Dashboard compatible), cumulative cost (`CHF`), session count, and latest session details (energy, cost, end timestamp, user, HT/NT split).
 - **Per-RFID-chip tracking:** automatically maps registered RFID access media labels to sessions so shared wallboxes expose individual total energy (`kWh`) and cost (`CHF`) sensors per user/chip.
 - **Reauthentication & redacted diagnostics:** rejected tokens trigger Home Assistant's native reauthentication flow; diagnostic exports automatically redact the API token.
@@ -69,6 +70,18 @@ Copy `custom_components/ekz_emob` into your Home Assistant `/config/custom_compo
 | High Tariff Price | Sensor | `CHF/kWh` |
 | Low Tariff Price | Sensor | `CHF/kWh` |
 
+### Live Charging Session (60 s poll, only while a session is active)
+
+| Entity | Type | Unit / Values |
+|---|---|---|
+| Charging | Binary Sensor | On while a charging session runs |
+| Live Power | Sensor | `W` |
+| Session Energy | Sensor | `kWh` |
+| Session Start | timestamp | `Europe/Zurich` |
+| Session Status | Sensor | `ONGOING`, etc. |
+
+All live-session sensors carry attributes: `session_id`, `transaction_id`, `id_tag`, `user` (resolved RFID label), `tariff_status`, `tariff_price`. They report `unknown` when no session is active.
+
 ### Private Charging History (30 min + on session finish)
 
 | Entity | Unit | Notes |
@@ -107,8 +120,8 @@ Home Assistant Marketplace / HACS tracks GitHub Releases for updates:
 3. Tag and push `v<version>`:
 
 ```bash
-git tag -a v0.2.0 -m "Release v0.2.0"
-git push origin v0.2.0
+git tag -a v0.3.0 -m "Release v0.3.0"
+git push origin v0.3.0
 ```
 
 The `Release` workflow verifies version parity across the tag, `manifest.json`, and `pyproject.toml`, runs `ruff`, `mypy`, `pytest`, `hassfest`, and `hacs`, and creates the GitHub Release with generated notes (tags containing `-` are published as pre-releases).

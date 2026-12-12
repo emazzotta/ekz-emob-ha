@@ -18,3 +18,7 @@ REQUEST_TIMEOUT_SECONDS: Final = 20
 ENDPOINT_USER_CHARGING_STATIONS: Final = "/charging-stations/user-charging-stations"
 ENDPOINT_PRIVATE_HISTORY: Final = "/charges/private-history"
 ENDPOINT_ACCESS_MEDIUMS: Final = "/access-mediums/user"
+ENDPOINT_CHARGING_LIVE_DATA: Final = "/charging-stations/charging-live-data"
+
+# The live-data endpoint answers these when no session runs on the connector.
+NO_LIVE_SESSION_STATUSES: Final = frozenset({400, 404})
