@@ -1,0 +1,12 @@
+{
+  "domain": "ekz_emob",
+  "name": "EKZ E-Mobilität",
+  "codeowners": ["@emazzotta"],
+  "config_flow": true,
+  "documentation": "https://github.com/emazzotta/ekz-emob-ha",
+  "integration_type": "hub",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/emazzotta/ekz-emob-ha/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

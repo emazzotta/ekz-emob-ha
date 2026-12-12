@@ -1,0 +1,259 @@
+"""Data models and pure parsers for EKZ E-Mobilität API responses."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+from typing import Any, Final
+from zoneinfo import ZoneInfo
+
+from .const import LOCAL_TIMEZONE
+
+RAPPEN_PER_CHF: Final = Decimal("100")
+ZURICH_TZ: Final = ZoneInfo(LOCAL_TIMEZONE)
+
+
+@dataclass(frozen=True)
+class ChargeBox:
+    """State snapshot of a single EKZ charge box."""
+
+    charge_box_id: str
+    name: str
+    online: bool
+    connector_status: str
+    charging_process_status: str
+    connector_ocpp_status: str | None
+    plug_type: str
+    tariff_current: str | None
+    tariff_high_chf_per_kwh: Decimal | None
+    tariff_low_chf_per_kwh: Decimal | None
+
+    @property
+    def current_price_chf_per_kwh(self) -> Decimal | None:
+        """Return the active tariff price in CHF/kWh."""
+        if self.tariff_current == "low":
+            return self.tariff_low_chf_per_kwh
+        if self.tariff_current == "high":
+            return self.tariff_high_chf_per_kwh
+        return None
+
+
+@dataclass(frozen=True)
+class AccessMedium:
+    """RFID chip or access medium registered to the user."""
+
+    medium_id: int
+    id_tag: str
+    serial_id: str
+    label: str
+    is_locked: bool
+    registration_type: str
+
+    @property
+    def display_name(self) -> str:
+        """Return the most human-readable name available."""
+        return self.label or self.serial_id or self.id_tag
+
+
+@dataclass(frozen=True)
+class ChargeSession:
+    """Single historical charging session."""
+
+    session_id: int
+    transaction_id: int | None
+    charging_station: str
+    start_timestamp: datetime | None
+    stop_timestamp: datetime | None
+    total_kwh: Decimal
+    high_tariff_kwh: Decimal
+    low_tariff_kwh: Decimal
+    cost_chf: Decimal
+    id_tag: str | None
+
+
+@dataclass(frozen=True)
+class AccessMediumTotals:
+    """Aggregated charging totals for one RFID access medium."""
+
+    medium: AccessMedium
+    session_count: int
+    total_kwh: Decimal
+    total_cost_chf: Decimal
+    latest_session: ChargeSession | None
+
+
+@dataclass(frozen=True)
+class HistorySummary:
+    """Aggregated summary across private charging sessions and access media."""
+
+    total_sessions: int
+    total_kwh: Decimal
+    total_cost_chf: Decimal
+    latest_session: ChargeSession | None
+    latest_session_user: str | None
+    per_medium: Mapping[str, AccessMediumTotals]
+
+
+def _to_decimal(value: Any) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return Decimal(str(value))
+    except InvalidOperation:
+        return None
+
+
+def _rappen_to_chf(value: Any) -> Decimal | None:
+    rappen = _to_decimal(value)
+    if rappen is None:
+        return None
+    return (rappen / RAPPEN_PER_CHF).normalize()
+
+
+def _parse_local_datetime(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=ZURICH_TZ)
+    return parsed
+
+
+def _parse_charge_box(raw: Mapping[str, Any]) -> ChargeBox:
+    connectors = raw.get("connectors") or []
+    first_connector: Mapping[str, Any] = connectors[0] if connectors else {}
+    tariff_data = first_connector.get("tariff_data") or {}
+    prices = tariff_data.get("prices") or {}
+    current_raw = prices.get("current")
+    tariff_current = str(current_raw).lower() if current_raw else None
+
+    return ChargeBox(
+        charge_box_id=str(raw.get("chargeBoxId", "")),
+        name=str(raw.get("chargeBoxName", "")),
+        online=bool(raw.get("online", False)),
+        connector_status=str(raw.get("connectorStatus", "unknown")),
+        charging_process_status=str(raw.get("chargingProcessStatus", "unknown")),
+        connector_ocpp_status=(
+            str(first_connector["status"]) if first_connector.get("status") else None
+        ),
+        plug_type=str(raw.get("plugType", "unknown")),
+        tariff_current=tariff_current,
+        tariff_high_chf_per_kwh=_rappen_to_chf(prices.get("high")),
+        tariff_low_chf_per_kwh=_rappen_to_chf(prices.get("low")),
+    )
+
+
+def parse_charge_boxes(payload: Mapping[str, Any]) -> tuple[ChargeBox, ...]:
+    """Parse charge boxes from /charging-stations/user-charging-stations."""
+    data = payload.get("data") or {}
+    stations = data.get("charging_stations") or []
+    boxes: list[ChargeBox] = []
+    for station in stations:
+        for raw_box in station.get("chargeBoxes") or []:
+            box = _parse_charge_box(raw_box)
+            if box.charge_box_id:
+                boxes.append(box)
+    return tuple(boxes)
+
+
+def parse_access_media(payload: Mapping[str, Any]) -> tuple[AccessMedium, ...]:
+    """Parse RFID access media from /access-mediums/user."""
+    data = payload.get("data") or {}
+    raw_media = data.get("access_media") or []
+    media: list[AccessMedium] = []
+    for item in raw_media:
+        id_tag = str(item.get("idTag") or "")
+        if not id_tag:
+            continue
+        media.append(
+            AccessMedium(
+                medium_id=int(item.get("id", 0)),
+                id_tag=id_tag,
+                serial_id=str(item.get("serialId") or ""),
+                label=str(item.get("label") or ""),
+                is_locked=bool(item.get("isLocked", False)),
+                registration_type=str(item.get("registrationType") or ""),
+            )
+        )
+    return tuple(media)
+
+
+def _parse_session(raw: Mapping[str, Any]) -> ChargeSession:
+    tx_raw = raw.get("transaction_id")
+    id_tag_raw = raw.get("id_tag")
+    return ChargeSession(
+        session_id=int(raw.get("id", 0)),
+        transaction_id=int(tx_raw) if tx_raw is not None else None,
+        charging_station=str(raw.get("charging_station") or ""),
+        start_timestamp=_parse_local_datetime(raw.get("start_timestamp")),
+        stop_timestamp=_parse_local_datetime(raw.get("stop_timestamp")),
+        total_kwh=_to_decimal(raw.get("total_delivered_kilowatts")) or Decimal("0"),
+        high_tariff_kwh=(
+            _to_decimal(raw.get("delivered_kilowatts_high_tariff")) or Decimal("0")
+        ),
+        low_tariff_kwh=(
+            _to_decimal(raw.get("delivered_kilowatts_low_tariff")) or Decimal("0")
+        ),
+        cost_chf=_to_decimal(raw.get("final_charging_cost")) or Decimal("0"),
+        id_tag=str(id_tag_raw) if id_tag_raw else None,
+    )
+
+
+def parse_charge_sessions(payload: Mapping[str, Any]) -> tuple[ChargeSession, ...]:
+    """Parse private charging sessions from /charges/private-history."""
+    data = payload.get("data") or {}
+    raw_charges = data.get("charges") or []
+    return tuple(_parse_session(item) for item in raw_charges)
+
+
+def _session_sort_key(session: ChargeSession) -> tuple[datetime, int]:
+    anchor = session.start_timestamp or datetime.min.replace(tzinfo=ZURICH_TZ)
+    return (anchor, session.session_id)
+
+
+def _build_medium_totals(
+    medium: AccessMedium,
+    sessions: list[ChargeSession],
+) -> AccessMediumTotals:
+    latest = max(sessions, key=_session_sort_key) if sessions else None
+    return AccessMediumTotals(
+        medium=medium,
+        session_count=len(sessions),
+        total_kwh=sum((s.total_kwh for s in sessions), Decimal("0")),
+        total_cost_chf=sum((s.cost_chf for s in sessions), Decimal("0")),
+        latest_session=latest,
+    )
+
+
+def summarize_history(
+    sessions: tuple[ChargeSession, ...],
+    access_media: tuple[AccessMedium, ...],
+) -> HistorySummary:
+    """Aggregate overall and per-RFID-medium totals."""
+    media_by_tag = {m.id_tag: m for m in access_media}
+    grouped: dict[str, list[ChargeSession]] = {m.id_tag: [] for m in access_media}
+    for session in sessions:
+        if session.id_tag and session.id_tag in grouped:
+            grouped[session.id_tag].append(session)
+
+    per_medium = {
+        tag: _build_medium_totals(media_by_tag[tag], items)
+        for tag, items in grouped.items()
+    }
+    latest = max(sessions, key=_session_sort_key) if sessions else None
+    latest_user: str | None = None
+    if latest and latest.id_tag:
+        medium = media_by_tag.get(latest.id_tag)
+        latest_user = medium.display_name if medium else latest.id_tag
+
+    return HistorySummary(
+        total_sessions=len(sessions),
+        total_kwh=sum((s.total_kwh for s in sessions), Decimal("0")),
+        total_cost_chf=sum((s.cost_chf for s in sessions), Decimal("0")),
+        latest_session=latest,
+        latest_session_user=latest_user,
+        per_medium=per_medium,
+    )
