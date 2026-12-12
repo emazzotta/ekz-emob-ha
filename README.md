@@ -17,6 +17,12 @@ Unofficial Home Assistant integration for **EKZ E-Mobilität** private charging 
 > [!NOTE]
 > This integration is for **EKZ E-Mobilität** charging stations (`emob.ekz.ch`), such as multi-party underground garage wallboxes billed via EKZ RFID chips. For residential EKZ smart meters (`my.ekz.ch`), use a `myEKZ` meter integration instead.
 
+## Preview
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/emazzotta/ekz-emob-ha/main/docs/dashboard-preview.png" alt="EKZ E-Mobilität Home Assistant dashboard preview" width="540" />
+</p>
+
 ## Features
 
 - **Live wallbox status (every 60 s):** online connectivity, connector state (`occupied` / `available`), charging process status, OCPP connector status, active tariff (`low` / `high`), and current HT/NT prices in `CHF/kWh`.
