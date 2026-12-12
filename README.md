@@ -1,62 +1,111 @@
 # EKZ E-Mobilität for Home Assistant
 
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz/)
+[![GitHub Release](https://img.shields.io/github/v/release/emazzotta/ekz-emob-ha)](https://github.com/emazzotta/ekz-emob-ha/releases)
 [![CI](https://github.com/emazzotta/ekz-emob-ha/actions/workflows/ci.yml/badge.svg)](https://github.com/emazzotta/ekz-emob-ha/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/emazzotta/ekz-emob-ha)](LICENSE)
+[![GitHub Issues](https://img.shields.io/github/issues/emazzotta/ekz-emob-ha)](https://github.com/emazzotta/ekz-emob-ha/issues)
+[![GitHub Stars](https://img.shields.io/github/stars/emazzotta/ekz-emob-ha)](https://github.com/emazzotta/ekz-emob-ha/stargazers)
+[![GitHub Last Commit](https://img.shields.io/github/last-commit/emazzotta/ekz-emob-ha)](https://github.com/emazzotta/ekz-emob-ha/commits/main)
+[![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 
-Unofficial Home Assistant custom integration for **EKZ E-Mobilität** private charging stations (the service behind the EKZ Lade-App and `https://emob.ekz.ch`).
+Unofficial Home Assistant integration for **EKZ E-Mobilität** private charging stations (the service behind the EKZ Lade-App and `https://emob.ekz.ch`).
 
-> **Disclaimer:** This project is an independent, unofficial community integration and is not affiliated with, endorsed by, or supported by Elektrizitätswerke des Kantons Zürich (EKZ). It relies on the undocumented web API used by `emob.ekz.ch` and the EKZ Lade-App, so authentication or endpoints may change or break at any time without notice. Use at your own risk.
+> [!WARNING]
+> **Unofficial Integration Disclaimer:** This project is an independent community integration and is not affiliated with, endorsed by, or supported by Elektrizitätswerke des Kantons Zürich (EKZ). It relies on the undocumented API behind `emob.ekz.ch` and the EKZ Lade-App, so authentication or endpoints may change or break at any time without notice. Provided "as is" under the MIT License; use at your own risk.
 
-## What It Provides (v0.1)
+> [!NOTE]
+> This integration is for **EKZ E-Mobilität** charging stations (`emob.ekz.ch`), such as multi-party underground garage wallboxes billed via EKZ RFID chips. For residential EKZ smart meters (`my.ekz.ch`), use a `myEKZ` meter integration instead.
 
-Two coordinators keep traffic light:
+## Features
 
-- **Station coordinator (every 60 s):** polls your assigned wallboxes for online state, connector status, charging process status, OCPP connector status, active tariff (`low` / `high`), and current HT/NT prices (`CHF/kWh`).
-- **History coordinator (every 30 min, plus automatically when a charging session finishes):** polls your private charging history and RFID access media to expose total energy (`kWh`, Energy Dashboard compatible), total cost (`CHF`), session count, latest session details (energy, cost, end time, user), and per-RFID-chip energy and cost totals.
-
-This integration is for **EKZ E-Mobilität** charging stations (`emob.ekz.ch`). For residential EKZ electricity meters (`my.ekz.ch`), use a `myEKZ` meter integration instead.
+- **Live wallbox status (every 60 s):** online connectivity, connector state (`occupied` / `available`), charging process status, OCPP connector status, active tariff (`low` / `high`), and current HT/NT prices in `CHF/kWh`.
+- **Private charging history (every 30 min + automatic refresh when a session finishes):** cumulative energy (`kWh`, Energy Dashboard compatible), cumulative cost (`CHF`), session count, and latest session details (energy, cost, end timestamp, user, HT/NT split).
+- **Per-RFID-chip tracking:** automatically maps registered RFID access media labels to sessions so shared wallboxes expose individual total energy (`kWh`) and cost (`CHF`) sensors per user/chip.
+- **Reauthentication & redacted diagnostics:** rejected tokens trigger Home Assistant's native reauthentication flow; diagnostic exports automatically redact the API token.
 
 ## Installation
 
-### Home Assistant Marketplace / HACS
+Requires Home Assistant **2025.1.0** or newer.
 
-1. Open **HACS** (or the Home Assistant Marketplace) and add `https://github.com/emazzotta/ekz-emob-ha` as a custom repository of type **Integration**.
-2. Install **EKZ E-Mobilität** and restart Home Assistant.
-3. Go to **Settings -> Devices & services -> Add integration -> EKZ E-Mobilität**.
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=emazzotta&repository=ekz-emob-ha&category=integration)
+
+### Home Assistant Marketplace (2026.11+) or HACS
+
+1. Click the button above, or open **Settings -> Marketplace -> Add from link** (in older HACS: **HACS -> Custom repositories**).
+2. Enter `https://github.com/emazzotta/ekz-emob-ha` (category: **Integration**) and click **Add**.
+3. Install **EKZ E-Mobilität** and restart Home Assistant.
+4. Go to **Settings -> Devices & services -> Add integration -> EKZ E-Mobilität**.
 
 ### Manual
 
 Copy `custom_components/ekz_emob` into your Home Assistant `/config/custom_components/` directory and restart Home Assistant.
 
-## Obtaining Your API Token
+## Configuration
 
 1. Log in to [https://emob.ekz.ch](https://emob.ekz.ch) in your browser with Developer Tools open (**Network** tab, filtered to `be.emob.ekz.ch`).
-2. Click any authenticated request (such as `user-charging-stations` or `private-history`) and read the `Authorization` request header: `Token <40-hex-token>`.
-3. Paste only the 40-character token (without the `Token ` prefix) into the Home Assistant setup dialog.
+2. Click any authenticated request (for example `user-charging-stations` or `private-history`) and read the `Authorization` request header: `Token <40-hex-token>`.
+3. Paste the token into the Home Assistant setup form (a leading `Token ` prefix is stripped automatically).
 4. Close the browser tab without clicking **Log out** (logging out invalidates the token on the server).
+
+## Entities
+
+### Station & Tariff (60 s poll)
+
+| Entity | Type | Unit / Values |
+|---|---|---|
+| Online | Binary Sensor | Connected / Disconnected |
+| Connector Status | Sensor | `occupied`, `available`, etc. |
+| Charging Process Status | Sensor | `finished`, active states |
+| Connector OCPP Status | Sensor | `Finishing`, `Charging`, etc. |
+| Current Tariff | Sensor | `low`, `high` |
+| Current Tariff Price | Sensor | `CHF/kWh` |
+| High Tariff Price | Sensor | `CHF/kWh` |
+| Low Tariff Price | Sensor | `CHF/kWh` |
+
+### Private Charging History (30 min + on session finish)
+
+| Entity | Unit | Notes |
+|---|---|---|
+| Total Energy | `kWh` | `total_increasing`, Energy Dashboard ready |
+| Total Cost | `CHF` | `total_increasing` |
+| Charging Sessions | count | Total private sessions |
+| Last Session Energy | `kWh` | Attributes: timestamps, HT/NT kWh, `id_tag`, user |
+| Last Session Cost | `CHF` | Final session cost |
+| Last Session User | text | Resolved from registered RFID label |
+| Last Session End | timestamp | `Europe/Zurich` |
+| `<Label> Total Energy` | `kWh` | One sensor per registered RFID chip |
+| `<Label> Total Cost` | `CHF` | Attributes: `serial_id`, `id_tag`, `session_count` |
+
+## Energy Dashboard
+
+1. Open **Energy -> Energy configuration -> Individual devices**.
+2. Add **Total Energy** (or individual **`<Label> Total Energy`** sensors to track shared users separately).
 
 ## Development
 
 ```bash
 uv sync --locked
 uv run --locked ruff check .
+uv run --locked ruff format --check .
 uv run --locked mypy
 uv run --locked pytest
 ```
 
 ## Releasing
 
-Home Assistant Marketplace / HACS checks GitHub Releases for updates. To publish a new release:
+Home Assistant Marketplace / HACS tracks GitHub Releases for updates:
 
-1. Bump `"version"` in `custom_components/ekz_emob/manifest.json` and `version` in `pyproject.toml` (matching semver, e.g. `0.2.0`).
+1. Bump `"version"` in `custom_components/ekz_emob/manifest.json` and `version` in `pyproject.toml`.
 2. Commit and push to `main`.
 3. Tag and push `v<version>`:
 
 ```bash
-git tag v0.2.0
+git tag -a v0.2.0 -m "Release v0.2.0"
 git push origin v0.2.0
 ```
 
-The `Release` workflow verifies version parity, runs `ruff`, `mypy`, `pytest`, `hassfest`, and `hacs`, and creates the GitHub Release automatically.
+The `Release` workflow verifies version parity across the tag, `manifest.json`, and `pyproject.toml`, runs `ruff`, `mypy`, `pytest`, `hassfest`, and `hacs`, and creates the GitHub Release with generated notes (tags containing `-` are published as pre-releases).
 
 ## License
 
