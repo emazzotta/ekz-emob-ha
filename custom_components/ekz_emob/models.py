@@ -1,7 +1,7 @@
 """Data models and pure parsers for EKZ E-Mobilität API responses."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Final
@@ -272,6 +272,31 @@ def parse_live_session(payload: Mapping[str, Any]) -> LiveChargeSession:
         tariff_status=(str(tariff_status_raw).lower() if tariff_status_raw else None),
         tariff_price_chf_per_kwh=_rappen_to_chf(tariff.get("tariff_price")),
     )
+
+
+def carry_over_telemetry(
+    previous: LiveChargeSession | None,
+    current: LiveChargeSession,
+) -> LiveChargeSession:
+    """Keep the last power and energy of the same session when EKZ omits them.
+
+    The live-data endpoint now and then answers an ongoing session with null
+    ``power`` and ``charged_energy`` for a few minutes; without this the
+    sensors would drop to unknown until the next complete answer.
+    """
+    if previous is None or previous.session_id is None:
+        return current
+    if previous.session_id != current.session_id:
+        return current
+    return replace(
+        current,
+        power_kw=_first_known(current.power_kw, previous.power_kw),
+        charged_kwh=_first_known(current.charged_kwh, previous.charged_kwh),
+    )
+
+
+def _first_known(value: Decimal | None, fallback: Decimal | None) -> Decimal | None:
+    return value if value is not None else fallback
 
 
 def _session_sort_key(session: ChargeSession) -> tuple[datetime, int]:

@@ -6,6 +6,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from custom_components.ekz_emob.models import (
+    carry_over_telemetry,
     parse_access_media,
     parse_charge_boxes,
     parse_charge_sessions,
@@ -173,3 +174,42 @@ def test_should_handle_null_numeric_and_timestamp_fields_in_sessions() -> None:
     assert summary.total_kwh == Decimal("0")
     assert summary.total_cost_chf == Decimal("0")
     assert summary.latest_session_user is None
+
+
+def test_should_keep_last_power_and_energy_when_same_session_omits_them(
+    live_session_payload: dict[str, Any],
+) -> None:
+    previous = parse_live_session(live_session_payload)
+    gap = parse_live_session(
+        live_session_payload | {"power": None, "charged_energy": None}
+    )
+
+    result = carry_over_telemetry(previous, gap)
+
+    assert result.power_kw == previous.power_kw
+    assert result.charged_kwh == previous.charged_kwh
+
+
+def test_should_take_new_values_when_same_session_reports_them(
+    live_session_payload: dict[str, Any],
+) -> None:
+    previous = parse_live_session(live_session_payload)
+    current = parse_live_session(live_session_payload | {"charged_energy": 0.5})
+
+    result = carry_over_telemetry(previous, current)
+
+    assert result.charged_kwh == Decimal("0.5")
+
+
+def test_should_not_carry_values_into_a_new_session(
+    live_session_payload: dict[str, Any],
+) -> None:
+    previous = parse_live_session(live_session_payload)
+    new_session = parse_live_session(
+        live_session_payload | {"id": 7002, "power": None, "charged_energy": None}
+    )
+
+    result = carry_over_telemetry(previous, new_session)
+
+    assert result.power_kw is None
+    assert result.charged_kwh is None

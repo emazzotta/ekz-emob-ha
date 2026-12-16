@@ -11,7 +11,13 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import EkzEmobApiClient, EkzEmobAuthError, EkzEmobError
 from .const import DOMAIN, HISTORY_SCAN_INTERVAL, STATION_SCAN_INTERVAL
-from .models import ChargeBox, HistorySummary, LiveChargeSession, summarize_history
+from .models import (
+    ChargeBox,
+    HistorySummary,
+    LiveChargeSession,
+    carry_over_telemetry,
+    summarize_history,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -122,7 +128,9 @@ class EkzStationCoordinator(DataUpdateCoordinator[dict[str, ChargeBox]]):
         if result is None:
             self._live_sessions.pop(box_id, None)
             return
-        self._live_sessions[box_id] = result
+        self._live_sessions[box_id] = carry_over_telemetry(
+            self._live_sessions.get(box_id), result
+        )
 
     def _detect_finished_sessions(self, boxes: dict[str, ChargeBox]) -> None:
         finished_detected = False
