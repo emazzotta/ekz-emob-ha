@@ -152,7 +152,7 @@ HISTORY_SENSORS: tuple[EkzHistorySensorDescription, ...] = (
         key="total_cost",
         name="Total Cost",
         device_class=SensorDeviceClass.MONETARY,
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        state_class=SensorStateClass.TOTAL,
         native_unit_of_measurement=CHF_CURRENCY,
         suggested_display_precision=2,
         value_fn=lambda h: _as_float(h.total_cost_chf, 2),
@@ -216,7 +216,7 @@ LIVE_SENSORS: tuple[EkzLiveSensorDescription, ...] = (
         key="live_session_energy",
         name="Session Energy",
         device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.MEASUREMENT,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=3,
         icon="mdi:lightning-bolt",
@@ -468,6 +468,7 @@ class EkzMediumCostSensor(_EkzMediumBaseSensor):
     """Total cost charged by a specific RFID chip."""
 
     _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_state_class = SensorStateClass.TOTAL
     _attr_native_unit_of_measurement = CHF_CURRENCY
     _attr_suggested_display_precision = 2
 
