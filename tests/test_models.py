@@ -173,6 +173,8 @@ def test_should_handle_null_numeric_and_timestamp_fields_in_sessions() -> None:
     assert summary.total_sessions == 1
     assert summary.total_kwh == Decimal("0")
     assert summary.total_cost_chf == Decimal("0")
+    assert summary.latest_session is not None
+    assert summary.latest_session.cost_chf is None
     assert summary.latest_session_user is None
 
 

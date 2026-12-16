@@ -1,6 +1,6 @@
 """Data models and pure parsers for EKZ E-Mobilität API responses."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -68,7 +68,7 @@ class ChargeSession:
     total_kwh: Decimal
     high_tariff_kwh: Decimal
     low_tariff_kwh: Decimal
-    cost_chf: Decimal
+    cost_chf: Decimal | None
     id_tag: str | None
 
 
@@ -236,7 +236,7 @@ def _parse_session(raw: Mapping[str, Any]) -> ChargeSession:
         low_tariff_kwh=(
             _to_decimal(raw.get("delivered_kilowatts_low_tariff")) or Decimal("0")
         ),
-        cost_chf=_to_decimal(raw.get("final_charging_cost")) or Decimal("0"),
+        cost_chf=_to_decimal(raw.get("final_charging_cost")),
         id_tag=str(id_tag_raw) if id_tag_raw else None,
     )
 
@@ -304,6 +304,11 @@ def _session_sort_key(session: ChargeSession) -> tuple[datetime, int]:
     return (anchor, session.session_id)
 
 
+def _total_cost(sessions: Iterable[ChargeSession]) -> Decimal:
+    """Sum the final costs; a session EKZ has not priced yet adds nothing."""
+    return sum((s.cost_chf for s in sessions if s.cost_chf is not None), Decimal("0"))
+
+
 def _build_medium_totals(
     medium: AccessMedium,
     sessions: list[ChargeSession],
@@ -313,7 +318,7 @@ def _build_medium_totals(
         medium=medium,
         session_count=len(sessions),
         total_kwh=sum((s.total_kwh for s in sessions), Decimal("0")),
-        total_cost_chf=sum((s.cost_chf for s in sessions), Decimal("0")),
+        total_cost_chf=_total_cost(sessions),
         latest_session=latest,
     )
 
@@ -342,7 +347,7 @@ def summarize_history(
     return HistorySummary(
         total_sessions=len(sessions),
         total_kwh=sum((s.total_kwh for s in sessions), Decimal("0")),
-        total_cost_chf=sum((s.cost_chf for s in sessions), Decimal("0")),
+        total_cost_chf=_total_cost(sessions),
         latest_session=latest,
         latest_session_user=latest_user,
         per_medium=per_medium,
