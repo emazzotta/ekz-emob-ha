@@ -16,12 +16,20 @@ from homeassistant.const import UnitOfEnergy, UnitOfPower
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import EkzEmobConfigEntry
 from .binary_sensor import build_device_info
 from .coordinator import EkzHistoryCoordinator, EkzStationCoordinator
-from .models import AccessMediumTotals, ChargeBox, HistorySummary, LiveChargeSession
+from .models import (
+    AccessMediumTotals,
+    ChargeBox,
+    HistorySummary,
+    LiveChargeSession,
+    SessionCost,
+    accumulate_session_cost,
+)
 
 CHF_CURRENCY = "CHF"
 CHF_PER_KWH = "CHF/kWh"
@@ -238,6 +246,17 @@ LIVE_SENSORS: tuple[EkzLiveSensorDescription, ...] = (
 )
 
 
+SESSION_COST = EkzLiveSensorDescription(
+    key="live_session_cost",
+    name="Session Cost",
+    device_class=SensorDeviceClass.MONETARY,
+    native_unit_of_measurement=CHF_CURRENCY,
+    suggested_display_precision=2,
+    icon="mdi:cash-clock",
+    value_fn=lambda _: None,
+)
+
+
 def _build_history_entities(
     history_coord: EkzHistoryCoordinator,
     primary_box: ChargeBox,
@@ -276,6 +295,10 @@ async def async_setup_entry(
         EkzLiveSensor(station_coord, box_id, desc, history_coord)
         for box_id in station_coord.data
         for desc in LIVE_SENSORS
+    )
+    entities.extend(
+        EkzSessionCostSensor(station_coord, box_id, SESSION_COST, history_coord)
+        for box_id in station_coord.data
     )
     primary_box = next(iter(station_coord.data.values()), None)
     if primary_box is not None:
@@ -487,3 +510,59 @@ class EkzMediumCostSensor(_EkzMediumBaseSensor):
     def native_value(self) -> float | None:
         totals = self._totals
         return _as_float(totals.total_cost_chf, 2) if totals else None
+
+
+class _SessionCostStoredData(ExtraStoredData):
+    """Running session cost kept across Home Assistant restarts."""
+
+    def __init__(self, cost: SessionCost | None) -> None:
+        self.cost = cost
+
+    def as_dict(self) -> dict[str, Any]:
+        return self.cost.as_dict() if self.cost else {}
+
+
+class EkzSessionCostSensor(EkzLiveSensor, RestoreEntity):
+    """Estimated cost of the running session, each poll priced at its tariff.
+
+    EKZ prices a session only after it ends; Last Session Cost then holds the
+    exact figure. Unknown while no session runs.
+    """
+
+    def __init__(
+        self,
+        coordinator: EkzStationCoordinator,
+        box_id: str,
+        description: EkzLiveSensorDescription,
+        history_coordinator: EkzHistoryCoordinator,
+    ) -> None:
+        super().__init__(coordinator, box_id, description, history_coordinator)
+        self._cost: SessionCost | None = None
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        stored = await self.async_get_last_extra_data()
+        if stored is not None:
+            self._cost = SessionCost.from_dict(stored.as_dict())
+        self._accumulate()
+
+    def _handle_coordinator_update(self) -> None:
+        self._accumulate()
+        super()._handle_coordinator_update()
+
+    def _accumulate(self) -> None:
+        session = self._session
+        if session is not None:
+            self._cost = accumulate_session_cost(self._cost, session)
+
+    @property
+    def native_value(self) -> float | None:
+        session = self._session
+        cost = self._cost
+        if session is None or cost is None or cost.session_id != session.session_id:
+            return None
+        return _as_float(cost.cost_chf, 2)
+
+    @property
+    def extra_restore_state_data(self) -> _SessionCostStoredData:
+        return _SessionCostStoredData(self._cost)

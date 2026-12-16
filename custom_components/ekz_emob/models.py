@@ -295,6 +295,54 @@ def carry_over_telemetry(
     )
 
 
+@dataclass(frozen=True)
+class SessionCost:
+    """Running cost of one live session, priced poll by poll."""
+
+    session_id: int
+    priced_kwh: Decimal
+    cost_chf: Decimal
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "session_id": self.session_id,
+            "priced_kwh": str(self.priced_kwh),
+            "cost_chf": str(self.cost_chf),
+        }
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> "SessionCost | None":
+        session_id = _to_optional_int(raw.get("session_id"))
+        priced_kwh = _to_decimal(raw.get("priced_kwh"))
+        cost_chf = _to_decimal(raw.get("cost_chf"))
+        if session_id is None or priced_kwh is None or cost_chf is None:
+            return None
+        return cls(session_id, priced_kwh, cost_chf)
+
+
+def accumulate_session_cost(
+    previous: SessionCost | None,
+    session: LiveChargeSession,
+) -> SessionCost | None:
+    """Price the energy charged since the last poll at the tariff now active.
+
+    EKZ reports a session's cost only after it ends and gives no live HT/NT
+    split, so each poll's new kWh is priced at that poll's tariff. A poll
+    without energy or price leaves the new kWh for the next one.
+    """
+    if session.session_id is None:
+        return None
+    base = previous
+    if base is None or base.session_id != session.session_id:
+        base = SessionCost(session.session_id, Decimal("0"), Decimal("0"))
+    kwh = session.charged_kwh
+    price = session.tariff_price_chf_per_kwh
+    if kwh is None or price is None or kwh <= base.priced_kwh:
+        return base
+    added = (kwh - base.priced_kwh) * price
+    return SessionCost(session.session_id, kwh, base.cost_chf + added)
+
+
 def _first_known(value: Decimal | None, fallback: Decimal | None) -> Decimal | None:
     return value if value is not None else fallback
 

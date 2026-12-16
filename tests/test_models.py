@@ -6,6 +6,8 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from custom_components.ekz_emob.models import (
+    SessionCost,
+    accumulate_session_cost,
     carry_over_telemetry,
     parse_access_media,
     parse_charge_boxes,
@@ -215,3 +217,61 @@ def test_should_not_carry_values_into_a_new_session(
 
     assert result.power_kw is None
     assert result.charged_kwh is None
+
+
+def _live(payload: dict[str, Any], kwh: float | None, rappen: float | None) -> Any:
+    tariff = {"tariff_status": "high", "tariff_price": rappen}
+    return parse_live_session(
+        payload | {"charged_energy": kwh, "current_tariff": tariff}
+    )
+
+
+def test_should_price_each_poll_at_the_tariff_active_then(
+    live_session_payload: dict[str, Any],
+) -> None:
+    cost = None
+    for kwh, rappen in ((2.0, 32.2), (5.0, 32.2), (12.0, 28.37)):
+        cost = accumulate_session_cost(cost, _live(live_session_payload, kwh, rappen))
+
+    assert cost is not None
+    assert cost.cost_chf == Decimal("5") * Decimal("0.322") + Decimal("7") * Decimal(
+        "0.2837"
+    )
+    assert cost.priced_kwh == Decimal("12.0")
+
+
+def test_should_carry_unpriced_energy_to_the_next_poll(
+    live_session_payload: dict[str, Any],
+) -> None:
+    cost = accumulate_session_cost(None, _live(live_session_payload, 1.0, None))
+    cost = accumulate_session_cost(cost, _live(live_session_payload, 3.0, 30.0))
+
+    assert cost is not None
+    assert cost.cost_chf == Decimal("3.0") * Decimal("0.3")
+
+
+def test_should_start_from_zero_when_the_session_changes(
+    live_session_payload: dict[str, Any],
+) -> None:
+    previous = SessionCost(session_id=1, priced_kwh=Decimal("9"), cost_chf=Decimal("3"))
+
+    cost = accumulate_session_cost(previous, _live(live_session_payload, 1.0, 30.0))
+
+    assert cost == SessionCost(7001, Decimal("1.0"), Decimal("0.3"))
+
+
+def test_should_not_lower_the_cost_when_energy_drops(
+    live_session_payload: dict[str, Any],
+) -> None:
+    previous = SessionCost(7001, Decimal("5"), Decimal("1.5"))
+
+    cost = accumulate_session_cost(previous, _live(live_session_payload, 4.0, 30.0))
+
+    assert cost == previous
+
+
+def test_should_round_trip_session_cost_through_its_stored_form() -> None:
+    cost = SessionCost(7001, Decimal("12.142"), Decimal("3.5021"))
+
+    assert SessionCost.from_dict(cost.as_dict()) == cost
+    assert SessionCost.from_dict({"session_id": 7001}) is None
