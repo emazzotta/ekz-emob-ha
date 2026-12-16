@@ -1,6 +1,6 @@
 [project]
 name = "ekz-emob-ha"
-version = "0.2.0"
+version = "0.3.0"
 description = "Unofficial Home Assistant integration for EKZ E-Mobilität charging stations"
 readme = "README.md"
 license = { text = "MIT" }
