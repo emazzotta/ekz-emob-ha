@@ -87,7 +87,7 @@ class EkzEmobApiClient:
         except EkzEmobError:
             raise
         except (aiohttp.ClientError, TimeoutError) as err:
-            raise EkzEmobConnectionError(f"Request to {path} failed: {err}") from err
+            raise EkzEmobConnectionError(f"Request to {path} failed: {err!r}") from err
 
     async def _handle_response(
         self,
@@ -160,6 +160,6 @@ class EkzEmobApiClient:
             raise
         except (aiohttp.ClientError, TimeoutError) as err:
             raise EkzEmobConnectionError(
-                f"Request to {ENDPOINT_CHARGING_LIVE_DATA} failed: {err}"
+                f"Request to {ENDPOINT_CHARGING_LIVE_DATA} failed: {err!r}"
             ) from err
         return parse_live_session(payload)

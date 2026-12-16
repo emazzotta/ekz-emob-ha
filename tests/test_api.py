@@ -105,7 +105,7 @@ async def test_should_raise_connection_error_on_timeout() -> None:
         token="testtoken",
     )
 
-    with pytest.raises(EkzEmobConnectionError):
+    with pytest.raises(EkzEmobConnectionError, match="TimeoutError"):
         await client.get_access_media()
 
 
