@@ -257,6 +257,14 @@ SESSION_COST = EkzLiveSensorDescription(
 )
 
 
+SESSION_USER = EkzLiveSensorDescription(
+    key="live_session_user",
+    name="Session User",
+    icon="mdi:account",
+    value_fn=lambda _: None,
+)
+
+
 def _build_history_entities(
     history_coord: EkzHistoryCoordinator,
     primary_box: ChargeBox,
@@ -298,6 +306,10 @@ async def async_setup_entry(
     )
     entities.extend(
         EkzSessionCostSensor(station_coord, box_id, SESSION_COST, history_coord)
+        for box_id in station_coord.data
+    )
+    entities.extend(
+        EkzSessionUserSensor(station_coord, box_id, SESSION_USER, history_coord)
         for box_id in station_coord.data
     )
     primary_box = next(iter(station_coord.data.values()), None)
@@ -510,6 +522,15 @@ class EkzMediumCostSensor(_EkzMediumBaseSensor):
     def native_value(self) -> float | None:
         totals = self._totals
         return _as_float(totals.total_cost_chf, 2) if totals else None
+
+
+class EkzSessionUserSensor(EkzLiveSensor):
+    """RFID label of the running session's chip. Unknown while no session runs."""
+
+    @property
+    def native_value(self) -> str | None:
+        session = self._session
+        return self._resolve_user(session.id_tag) if session else None
 
 
 class _SessionCostStoredData(ExtraStoredData):

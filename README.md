@@ -26,7 +26,7 @@ Unofficial Home Assistant integration for **EKZ E-Mobilität** private charging 
 ## Features
 
 - **Live wallbox status (every 60 s):** online connectivity, connector state (`occupied` / `available`), charging process status, OCPP connector status, active tariff (`low` / `high`), and current HT/NT prices in `CHF/kWh`.
-- **Live charging-session telemetry (every 60 s while a session runs):** current power (`W`), session energy (`kWh`), estimated session cost (`CHF`), session start timestamp and session status, with the RFID chip and user resolved as attributes — works for any vehicle on the wallbox, including e-bikes and e-scooters charging through the Type 2 outlet.
+- **Live charging-session telemetry (every 60 s while a session runs):** current power (`W`), session energy (`kWh`), estimated session cost (`CHF`), session user (RFID chip label), session start timestamp and session status, with the RFID chip and user resolved as attributes — works for any vehicle on the wallbox, including e-bikes and e-scooters charging through the Type 2 outlet.
 - **Private charging history (every 30 min + automatic refresh when a session finishes):** cumulative energy (`kWh`, Energy Dashboard compatible), cumulative cost (`CHF`), session count, and latest session details (energy, cost, end timestamp, user, HT/NT split).
 - **Per-RFID-chip tracking:** automatically maps registered RFID access media labels to sessions so shared wallboxes expose individual total energy (`kWh`) and cost (`CHF`) sensors per user/chip.
 - **Reauthentication & redacted diagnostics:** rejected tokens trigger Home Assistant's native reauthentication flow; diagnostic exports automatically redact the API token.
@@ -80,6 +80,7 @@ Copy `custom_components/ekz_emob` into your Home Assistant `/config/custom_compo
 | Session Start | timestamp | `Europe/Zurich` |
 | Session Status | Sensor | `ONGOING`, etc. |
 | Session Cost | Sensor | `CHF`, estimate: each poll's new kWh priced at the tariff active then; kept across restarts. Exact figure in Last Session Cost once EKZ prices the session |
+| Session User | Sensor | RFID chip label of the running session (e.g. `Emanuele`) |
 
 All live-session sensors carry attributes: `session_id`, `transaction_id`, `id_tag`, `user` (resolved RFID label), `tariff_status`, `tariff_price`. They report `unknown` when no session is active.
 
