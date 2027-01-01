@@ -110,6 +110,13 @@ class HistorySummary:
     latest_session: ChargeSession | None
     latest_session_user: str | None
     per_medium: Mapping[str, AccessMediumTotals]
+    sessions: tuple[ChargeSession, ...]
+
+    def user_of(self, session: ChargeSession) -> str | None:
+        """Return the label of the RFID chip that paid for a session."""
+        return _user_label(
+            session, {tag: t.medium for tag, t in self.per_medium.items()}
+        )
 
 
 def _to_decimal(value: Any) -> Decimal | None:
@@ -357,6 +364,16 @@ def _total_cost(sessions: Iterable[ChargeSession]) -> Decimal:
     return sum((s.cost_chf for s in sessions if s.cost_chf is not None), Decimal("0"))
 
 
+def _user_label(
+    session: ChargeSession,
+    media_by_tag: Mapping[str, AccessMedium],
+) -> str | None:
+    if not session.id_tag:
+        return None
+    medium = media_by_tag.get(session.id_tag)
+    return medium.display_name if medium else session.id_tag
+
+
 def _build_medium_totals(
     medium: AccessMedium,
     sessions: list[ChargeSession],
@@ -387,16 +404,59 @@ def summarize_history(
         for tag, items in grouped.items()
     }
     latest = max(sessions, key=_session_sort_key) if sessions else None
-    latest_user: str | None = None
-    if latest and latest.id_tag:
-        medium = media_by_tag.get(latest.id_tag)
-        latest_user = medium.display_name if medium else latest.id_tag
 
     return HistorySummary(
         total_sessions=len(sessions),
         total_kwh=sum((s.total_kwh for s in sessions), Decimal("0")),
         total_cost_chf=_total_cost(sessions),
         latest_session=latest,
-        latest_session_user=latest_user,
+        latest_session_user=_user_label(latest, media_by_tag) if latest else None,
         per_medium=per_medium,
+        sessions=sessions,
     )
+
+
+def _is_since(session: ChargeSession, since: datetime | None) -> bool:
+    if since is None:
+        return True
+    return session.start_timestamp is not None and session.start_timestamp >= since
+
+
+def _session_row(session: ChargeSession, user: str | None) -> dict[str, Any]:
+    start, stop, cost = (
+        session.start_timestamp,
+        session.stop_timestamp,
+        session.cost_chf,
+    )
+    return {
+        "session_id": session.session_id,
+        "charging_station": session.charging_station,
+        "user": user,
+        "start": start.isoformat() if start else None,
+        "stop": stop.isoformat() if stop else None,
+        "energy_kwh": float(session.total_kwh),
+        "high_tariff_kwh": float(session.high_tariff_kwh),
+        "low_tariff_kwh": float(session.low_tariff_kwh),
+        "cost_chf": float(cost) if cost is not None else None,
+    }
+
+
+def list_sessions(
+    histories: Iterable[HistorySummary],
+    since: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """List the finished sessions as JSON rows, the newest first.
+
+    Two stations of one account share its history, so each session counts once.
+    A session EKZ has not priced yet has the cost ``None``, never 0.
+    """
+    found = {
+        session.session_id: (session, history.user_of(session))
+        for history in histories
+        for session in history.sessions
+        if _is_since(session, since)
+    }
+    ordered = sorted(
+        found.values(), key=lambda item: _session_sort_key(item[0]), reverse=True
+    )
+    return [_session_row(session, user) for session, user in ordered]

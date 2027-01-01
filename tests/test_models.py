@@ -6,9 +6,11 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from custom_components.ekz_emob.models import (
+    HistorySummary,
     SessionCost,
     accumulate_session_cost,
     carry_over_telemetry,
+    list_sessions,
     parse_access_media,
     parse_charge_boxes,
     parse_charge_sessions,
@@ -275,3 +277,63 @@ def test_should_round_trip_session_cost_through_its_stored_form() -> None:
 
     assert SessionCost.from_dict(cost.as_dict()) == cost
     assert SessionCost.from_dict({"session_id": 7001}) is None
+
+
+def _history(
+    charges: dict[str, Any], media: dict[str, Any] | None = None
+) -> HistorySummary:
+    return summarize_history(
+        parse_charge_sessions(charges), parse_access_media(media or {})
+    )
+
+
+def test_should_list_sessions_newest_first_with_user_energy_and_cost(
+    private_history_payload: dict[str, Any],
+    access_media_payload: dict[str, Any],
+) -> None:
+    rows = list_sessions([_history(private_history_payload, access_media_payload)])
+
+    assert [(row["session_id"], row["user"]) for row in rows] == [
+        (101, "Alice"),
+        (100, "Bob"),
+        (102, "Alice"),
+    ]
+    assert rows[0] == {
+        "session_id": 101,
+        "charging_station": "BOX_001",
+        "user": "Alice",
+        "start": "2026-12-07T21:10:09+01:00",
+        "stop": "2026-12-08T18:45:01+01:00",
+        "energy_kwh": 12.81,
+        "high_tariff_kwh": 0.0,
+        "low_tariff_kwh": 12.81,
+        "cost_chf": 3.6342,
+    }
+
+
+def test_should_list_only_sessions_since_the_start_time(
+    private_history_payload: dict[str, Any],
+) -> None:
+    since = datetime(2026, 12, 6, 20, tzinfo=ZoneInfo("Europe/Zurich"))
+
+    rows = list_sessions([_history(private_history_payload)], since)
+
+    assert [row["session_id"] for row in rows] == [101, 100]
+
+
+def test_should_list_a_session_once_when_two_stations_share_the_account(
+    private_history_payload: dict[str, Any],
+) -> None:
+    history = _history(private_history_payload)
+
+    assert len(list_sessions([history, history])) == 3
+
+
+def test_should_list_an_unpriced_session_without_cost_and_user() -> None:
+    charge = {"id": 200, "start_timestamp": "2026-12-09T08:00:00"}
+
+    row = list_sessions([_history({"data": {"charges": [charge]}})])[0]
+
+    assert row["cost_chf"] is None
+    assert row["user"] is None
+    assert row["stop"] is None

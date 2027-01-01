@@ -25,5 +25,17 @@
       "already_configured": "This EKZ charging station is already configured.",
       "reauth_successful": "Reauthentication succeeded."
     }
+  },
+  "services": {
+    "get_sessions": {
+      "name": "Get charging sessions",
+      "description": "Returns the finished charging sessions, the newest first, each with its user, energy and cost.",
+      "fields": {
+        "start_time": {
+          "name": "Start time",
+          "description": "Only sessions that started at or after this time. Empty returns all sessions."
+        }
+      }
+    }
   }
 }

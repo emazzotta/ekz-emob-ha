@@ -98,6 +98,30 @@ All live-session sensors carry attributes: `session_id`, `transaction_id`, `id_t
 | `<Label> Total Energy` | `kWh` | One sensor per registered RFID chip |
 | `<Label> Total Cost` | `CHF` | Attributes: `serial_id`, `id_tag`, `session_count` |
 
+## Actions
+
+`ekz_emob.get_sessions` returns every finished charging session, the newest first. The optional `start_time` leaves out the sessions that started before it. Nothing is stored in the recorder, and a session that EKZ has not priced yet has no cost.
+
+```yaml
+action: ekz_emob.get_sessions
+data:
+  start_time: "2026-12-01 00:00:00"
+response_variable: history
+```
+
+```yaml
+sessions:
+  - session_id: 101
+    charging_station: BOX_001
+    user: Alice
+    start: "2026-12-07T21:10:09+01:00"
+    stop: "2026-12-08T18:45:01+01:00"
+    energy_kwh: 12.81
+    high_tariff_kwh: 0.0
+    low_tariff_kwh: 12.81
+    cost_chf: 3.6342
+```
+
 ## Energy Dashboard
 
 1. Open **Energy -> Energy configuration -> Individual devices**.

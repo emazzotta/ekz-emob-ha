@@ -11,6 +11,9 @@ LOCAL_TIMEZONE: Final = "Europe/Zurich"
 
 CONF_API_TOKEN: Final = "api_token"
 
+SERVICE_GET_SESSIONS: Final = "get_sessions"
+ATTR_START_TIME: Final = "start_time"
+
 STATION_SCAN_INTERVAL: Final = timedelta(seconds=60)
 HISTORY_SCAN_INTERVAL: Final = timedelta(minutes=30)
 REQUEST_TIMEOUT_SECONDS: Final = 20

@@ -1,0 +1,7 @@
+{
+  "services": {
+    "get_sessions": {
+      "service": "mdi:history"
+    }
+  }
+}

@@ -25,5 +25,17 @@
       "already_configured": "Diese EKZ-Ladestation ist bereits konfiguriert.",
       "reauth_successful": "Erneute Authentifizierung erfolgreich."
     }
+  },
+  "services": {
+    "get_sessions": {
+      "name": "Ladevorgänge abrufen",
+      "description": "Liefert die beendeten Ladevorgänge, den neuesten zuerst, je mit Benutzer, Energie und Kosten.",
+      "fields": {
+        "start_time": {
+          "name": "Startzeit",
+          "description": "Nur Ladevorgänge, die ab diesem Zeitpunkt begonnen haben. Leer liefert alle."
+        }
+      }
+    }
   }
 }
